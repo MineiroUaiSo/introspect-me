@@ -278,6 +278,7 @@ async function callOpenRouter() {
         model: getModel(),
         messages: state.messages,
         temperature: 0.5,
+        max_tokens: 4096,
       }),
     });
 
