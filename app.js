@@ -162,7 +162,16 @@ function getApiKey() {
 }
 
 function getModel() {
-  return localStorage.getItem(STORAGE_KEYS.model) || "anthropic/claude-sonnet-4";
+  const saved = localStorage.getItem(STORAGE_KEYS.model);
+  const deprecated = new Set([
+    "anthropic/claude-sonnet-4",
+    "google/gemini-2.5-flash",
+    "google/gemini-2.5-pro",
+  ]);
+  if (!saved || deprecated.has(saved)) {
+    return "anthropic/claude-sonnet-4.6";
+  }
+  return saved;
 }
 
 function renderProfileSelect() {
