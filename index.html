@@ -52,6 +52,17 @@
 
       <form id="startForm" class="start-card">
         <div class="field-group">
+          <div class="profile-head">
+            <label for="profileSelect" class="field-label">Perfil ativo</label>
+            <div class="profile-actions">
+              <button id="btnNewProfile" type="button" class="btn btn-outline btn-sm">+ Novo perfil</button>
+              <button id="btnEditProfile" type="button" class="btn btn-ghost btn-sm">Contexto / Importar .md</button>
+            </div>
+          </div>
+          <select id="profileSelect"></select>
+        </div>
+
+        <div class="field-group">
           <label class="field-label">Modo da sessão</label>
           <div class="mode-pills" role="radiogroup" aria-label="Modo da sessão">
             <label class="mode-pill">
@@ -161,6 +172,35 @@
       </div>
       <div id="historyList" class="history-list"></div>
     </div>
+  </dialog>
+
+  <!-- Modal Perfil -->
+  <dialog id="profileModal" class="modal">
+    <form id="profileForm" method="dialog" class="modal-card">
+      <div class="modal-head">
+        <h3 id="profileModalTitle">Novo Perfil</h3>
+        <button id="btnCloseProfile" type="button" class="icon-btn" aria-label="Fechar">✕</button>
+      </div>
+      <p class="modal-desc">
+        Os dados e sessões de cada perfil ficam isolados <strong>exclusivamente no <code>localStorage</code> deste navegador</strong> (nada vai para o GitHub).
+      </p>
+      <div class="field-group">
+        <label for="profileNameInput" class="field-label">Nome do perfil</label>
+        <input id="profileNameInput" type="text" required placeholder="Ex.: Marcus, Noiva, Carreira..." />
+      </div>
+      <div class="field-group">
+        <label for="profileContextInput" class="field-label">
+          Contexto inicial / Snapshot (opcional)
+          <span class="hint">Cole aqui seu <code>CURRENT_STATE.md</code> ou importe um arquivo <code>.md</code> local.</span>
+        </label>
+        <input id="profileFileInput" type="file" accept=".md,.txt" />
+        <textarea id="profileContextInput" rows="5" placeholder="Cole aqui seu contexto, metas ou resumo de sessões anteriores..."></textarea>
+      </div>
+      <div class="modal-actions">
+        <button id="btnDeleteProfile" type="button" class="btn btn-ghost hidden">Excluir perfil</button>
+        <button type="submit" class="btn btn-primary">Salvar perfil</button>
+      </div>
+    </form>
   </dialog>
 
   <script src="app.js"></script>

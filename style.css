@@ -220,6 +220,19 @@ body {
   color: var(--ink-muted);
 }
 
+.profile-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.profile-actions {
+  display: flex;
+  gap: 0.4rem;
+}
+
 .mode-pills {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));

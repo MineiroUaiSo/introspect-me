@@ -1,7 +1,9 @@
 const STORAGE_KEYS = {
   apiKey: "introspect_openrouter_key",
   model: "introspect_openrouter_model",
-  sessions: "introspect_sessions_v1",
+  legacySessions: "introspect_sessions_v1",
+  profiles: "introspect_profiles_v1",
+  activeProfileId: "introspect_active_profile_v1",
 };
 
 const SYSTEM_PROMPT = `Você é o introspect-me, um estrategista de vida, comportamento e alta performance humana (estilo entrevista implacável /grill-me).
@@ -42,12 +44,16 @@ const state = {
   mode: "completa",
   messages: [],
   isLoading: false,
+  editingProfileId: null,
 };
 
 const el = {
   setupView: document.getElementById("setupView"),
   chatView: document.getElementById("chatView"),
   startForm: document.getElementById("startForm"),
+  profileSelect: document.getElementById("profileSelect"),
+  btnNewProfile: document.getElementById("btnNewProfile"),
+  btnEditProfile: document.getElementById("btnEditProfile"),
   visiblePains: document.getElementById("visiblePains"),
   contextBanner: document.getElementById("contextBanner"),
   btnClearContext: document.getElementById("btnClearContext"),
@@ -74,26 +80,80 @@ const el = {
   btnCloseHistory: document.getElementById("btnCloseHistory"),
   historyList: document.getElementById("historyList"),
   historyCount: document.getElementById("historyCount"),
+  profileModal: document.getElementById("profileModal"),
+  profileModalTitle: document.getElementById("profileModalTitle"),
+  profileForm: document.getElementById("profileForm"),
+  btnCloseProfile: document.getElementById("btnCloseProfile"),
+  profileNameInput: document.getElementById("profileNameInput"),
+  profileFileInput: document.getElementById("profileFileInput"),
+  profileContextInput: document.getElementById("profileContextInput"),
+  btnDeleteProfile: document.getElementById("btnDeleteProfile"),
 };
 
-function getSavedSessions() {
+function loadProfiles() {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEYS.sessions) || "[]");
+    const raw = localStorage.getItem(STORAGE_KEYS.profiles);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
   } catch {
-    return [];
+    // fallback para criação de perfil padrão
   }
+
+  let migratedSessions = [];
+  try {
+    migratedSessions = JSON.parse(localStorage.getItem(STORAGE_KEYS.legacySessions) || "[]");
+  } catch {
+    migratedSessions = [];
+  }
+
+  const initialProfiles = [
+    {
+      id: "default",
+      name: "Perfil Padrão",
+      baseContext: "",
+      sessions: Array.isArray(migratedSessions) ? migratedSessions : [],
+    },
+  ];
+  saveProfiles(initialProfiles);
+  localStorage.setItem(STORAGE_KEYS.activeProfileId, "default");
+  return initialProfiles;
+}
+
+function saveProfiles(profiles) {
+  localStorage.setItem(STORAGE_KEYS.profiles, JSON.stringify(profiles));
+}
+
+function getActiveProfile() {
+  const profiles = loadProfiles();
+  const activeId = localStorage.getItem(STORAGE_KEYS.activeProfileId) || profiles[0].id;
+  return profiles.find((p) => p.id === activeId) || profiles[0];
+}
+
+function setActiveProfileId(id) {
+  localStorage.setItem(STORAGE_KEYS.activeProfileId, id);
+  updateUIState();
+}
+
+function getSavedSessions() {
+  return getActiveProfile().sessions || [];
 }
 
 function saveSessionSnapshot(transcript) {
-  const sessions = getSavedSessions();
+  const profiles = loadProfiles();
+  const active = getActiveProfile();
+  const target = profiles.find((p) => p.id === active.id);
+  if (!target) return;
+
   const entry = {
     id: Date.now(),
     date: new Date().toLocaleString("pt-BR"),
     mode: state.mode,
     messages: transcript,
   };
-  sessions.unshift(entry);
-  localStorage.setItem(STORAGE_KEYS.sessions, JSON.stringify(sessions.slice(0, 20)));
+  target.sessions = [entry, ...(target.sessions || [])].slice(0, 20);
+  saveProfiles(profiles);
   updateUIState();
 }
 
@@ -105,12 +165,34 @@ function getModel() {
   return localStorage.getItem(STORAGE_KEYS.model) || "anthropic/claude-sonnet-4";
 }
 
+function renderProfileSelect() {
+  const profiles = loadProfiles();
+  const active = getActiveProfile();
+  el.profileSelect.innerHTML = "";
+  for (const p of profiles) {
+    const opt = document.createElement("option");
+    opt.value = p.id;
+    const count = (p.sessions || []).length;
+    opt.textContent = `${p.name} (${count} ${count === 1 ? "sessão" : "sessões"})`;
+    if (p.id === active.id) opt.selected = true;
+    el.profileSelect.appendChild(opt);
+  }
+}
+
 function updateUIState() {
+  renderProfileSelect();
   const hasKey = Boolean(getApiKey());
   el.keyWarning.classList.toggle("hidden", hasKey);
-  const sessions = getSavedSessions();
+  const profile = getActiveProfile();
+  const sessions = profile.sessions || [];
   el.historyCount.textContent = String(sessions.length);
-  el.contextBanner.classList.toggle("hidden", sessions.length === 0);
+
+  const hasContext = sessions.length > 0 || Boolean(profile.baseContext && profile.baseContext.trim());
+  el.contextBanner.classList.toggle("hidden", !hasContext);
+  if (hasContext) {
+    const label = el.contextBanner.querySelector("span");
+    label.textContent = `Perfil "${profile.name}": contexto local carregado (${sessions.length} ${sessions.length === 1 ? "sessão" : "sessões"}).`;
+  }
   el.btnExport.disabled = state.messages.length === 0;
 }
 
@@ -217,6 +299,81 @@ async function callOpenRouter() {
   }
 }
 
+el.profileSelect.addEventListener("change", () => {
+  setActiveProfileId(el.profileSelect.value);
+});
+
+el.btnNewProfile.addEventListener("click", () => {
+  state.editingProfileId = null;
+  el.profileModalTitle.textContent = "Novo Perfil";
+  el.profileNameInput.value = "";
+  el.profileContextInput.value = "";
+  el.profileFileInput.value = "";
+  el.btnDeleteProfile.classList.add("hidden");
+  el.profileModal.showModal();
+});
+
+el.btnEditProfile.addEventListener("click", () => {
+  const active = getActiveProfile();
+  state.editingProfileId = active.id;
+  el.profileModalTitle.textContent = `Editar Perfil — ${active.name}`;
+  el.profileNameInput.value = active.name;
+  el.profileContextInput.value = active.baseContext || "";
+  el.profileFileInput.value = "";
+  const profiles = loadProfiles();
+  el.btnDeleteProfile.classList.toggle("hidden", profiles.length <= 1);
+  el.profileModal.showModal();
+});
+
+el.btnCloseProfile.addEventListener("click", () => el.profileModal.close());
+
+el.profileFileInput.addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const text = await file.text();
+  el.profileContextInput.value = text;
+});
+
+el.profileForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = el.profileNameInput.value.trim();
+  if (!name) return;
+  const baseContext = el.profileContextInput.value.trim();
+  const profiles = loadProfiles();
+
+  if (state.editingProfileId) {
+    const target = profiles.find((p) => p.id === state.editingProfileId);
+    if (target) {
+      target.name = name;
+      target.baseContext = baseContext;
+      saveProfiles(profiles);
+    }
+  } else {
+    const newId = `prof_${Date.now()}`;
+    profiles.push({
+      id: newId,
+      name,
+      baseContext,
+      sessions: [],
+    });
+    saveProfiles(profiles);
+    localStorage.setItem(STORAGE_KEYS.activeProfileId, newId);
+  }
+
+  el.profileModal.close();
+  updateUIState();
+});
+
+el.btnDeleteProfile.addEventListener("click", () => {
+  const profiles = loadProfiles();
+  if (profiles.length <= 1 || !state.editingProfileId) return;
+  const remaining = profiles.filter((p) => p.id !== state.editingProfileId);
+  saveProfiles(remaining);
+  localStorage.setItem(STORAGE_KEYS.activeProfileId, remaining[0].id);
+  el.profileModal.close();
+  updateUIState();
+});
+
 el.startForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!getApiKey()) {
@@ -224,10 +381,15 @@ el.startForm.addEventListener("submit", async (e) => {
     return;
   }
 
+  const profile = getActiveProfile();
   const modeInput = document.querySelector('input[name="mode"]:checked');
   state.mode = modeInput ? modeInput.value : "completa";
   const pains = el.visiblePains.value.trim();
-  const sessions = getSavedSessions();
+  const sessions = profile.sessions || [];
+
+  const baseBlock = profile.baseContext
+    ? `\n\nContexto base do perfil "${profile.name}":\n${profile.baseContext}`
+    : "";
   const previousContext = sessions.length
     ? `\n\nContexto da última sessão (${sessions[0].date}):\n${sessions[0].messages
         .slice(-2)
@@ -236,14 +398,14 @@ el.startForm.addEventListener("submit", async (e) => {
     : "";
 
   state.messages = [
-    { role: "system", content: SYSTEM_PROMPT + previousContext },
+    { role: "system", content: SYSTEM_PROMPT + baseBlock + previousContext },
     {
       role: "user",
-      content: `Modo escolhido: ${state.mode}.\nMinhas DORES VISÍVEIS hoje: ${pains}`,
+      content: `Perfil: ${profile.name}\nModo escolhido: ${state.mode}.\nMinhas DORES VISÍVEIS hoje: ${pains}`,
     },
   ];
 
-  el.sessionBadge.textContent = `Modo: ${state.mode}`;
+  el.sessionBadge.textContent = `${profile.name} · Modo: ${state.mode}`;
   el.setupView.classList.add("hidden");
   el.chatView.classList.remove("hidden");
   renderMessages();
@@ -316,29 +478,38 @@ el.btnClearKey.addEventListener("click", () => {
 });
 
 el.btnClearContext.addEventListener("click", () => {
-  localStorage.removeItem(STORAGE_KEYS.sessions);
+  const profiles = loadProfiles();
+  const active = getActiveProfile();
+  const target = profiles.find((p) => p.id === active.id);
+  if (target) {
+    target.sessions = [];
+    target.baseContext = "";
+    saveProfiles(profiles);
+  }
   updateUIState();
 });
 
 el.btnExport.addEventListener("click", () => {
+  const profile = getActiveProfile();
   const md = state.messages
     .filter((m) => m.role !== "system")
-    .map((m) => `### ${m.role === "user" ? "Você" : "introspect-me"}\n\n${m.content}`)
+    .map((m) => `### ${m.role === "user" ? profile.name : "introspect-me"}\n\n${m.content}`)
     .join("\n\n---\n\n");
   const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `introspect-me-${new Date().toISOString().slice(0, 10)}.md`;
+  a.download = `introspect-me-${profile.name.toLowerCase().replace(/\s+/g, "-")}-${new Date().toISOString().slice(0, 10)}.md`;
   a.click();
   URL.revokeObjectURL(url);
 });
 
 el.btnHistory.addEventListener("click", () => {
-  const sessions = getSavedSessions();
+  const profile = getActiveProfile();
+  const sessions = profile.sessions || [];
   el.historyList.innerHTML = sessions.length
     ? ""
-    : "<p class='modal-desc'>Nenhuma sessão salva ainda neste navegador.</p>";
+    : `<p class='modal-desc'>Nenhuma sessão salva ainda para o perfil <strong>${profile.name}</strong>.</p>`;
 
   for (const s of sessions) {
     const item = document.createElement("div");
@@ -352,7 +523,7 @@ el.btnHistory.addEventListener("click", () => {
     loadBtn.addEventListener("click", () => {
       state.mode = s.mode;
       state.messages = [{ role: "system", content: SYSTEM_PROMPT }, ...s.messages];
-      el.sessionBadge.textContent = `Modo: ${s.mode} (Histórico)`;
+      el.sessionBadge.textContent = `${profile.name} · Modo: ${s.mode} (Histórico)`;
       el.setupView.classList.add("hidden");
       el.chatView.classList.remove("hidden");
       el.historyModal.close();
