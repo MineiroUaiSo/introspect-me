@@ -388,28 +388,52 @@ select:focus {
   color: var(--ink);
 }
 
-.quick-options {
+.question-box {
+  background: var(--surface);
+  border: 1.5px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 0.9rem 1rem;
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
+  flex-direction: column;
+  gap: 0.6rem;
 }
 
-.quick-option-btn {
-  background: var(--surface);
-  border: 1px solid var(--accent);
-  color: var(--accent);
-  border-radius: 999px;
-  padding: 0.4rem 0.8rem;
-  font-size: 0.8rem;
-  font-weight: 600;
+.qb-prompt {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.qb-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.qb-option-btn {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 0.55rem 0.8rem;
+  font-family: var(--font-sans);
+  font-size: 0.86rem;
+  font-weight: 500;
   cursor: pointer;
   text-align: left;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
 }
 
-.quick-option-btn:hover {
-  background: var(--accent);
-  color: #fff;
+.qb-option-btn:hover {
+  border-color: var(--accent);
+  background: #fdf6f2;
+  color: var(--accent-hover);
+}
+
+.qb-option-other {
+  border-style: dashed;
+  color: var(--ink-muted);
 }
 
 .chat-input-bar {

@@ -20,9 +20,14 @@ AS 8 FRENTES OBRIGATÓRIAS:
 8. Propósito, Lazer & Estabilidade
 
 REGRAS DA ENTREVISTA:
-- Investigue uma frente por vez (2 a 3 perguntas curtas por turno).
-- Se detectar contradição, evasão ou ponto crítico, AUMENTE o número de perguntas naquela frente até esgotar o nó.
-- Sempre que fizer perguntas fechadas/semiabertas, formate opções curtas em linhas iniciadas por "OPÇÃO:" (ex.: "OPÇÃO: Menos de 6h/noite") para facilitar cliques rápidos na interface.
+- Investigue uma frente por vez, fazendo EXATAMENTE 1 PERGUNTA POR TURNO (nunca mande 2 ou 3 perguntas na mesma mensagem).
+- Se detectar contradição, evasão ou ponto crítico, faça mais rodadas de 1 pergunta naquela mesma frente até esgotar o nó.
+- Sempre termine a mensagem com exatamente este bloco para a caixa de pergunta da interface:
+PERGUNTA: <texto curto e direto da única pergunta do turno>
+OPÇÃO: <opção 1>
+OPÇÃO: <opção 2>
+OPÇÃO: <opção 3>
+(Não inclua opção "Outro", pois a interface já adiciona "Outro" automaticamente.)
 - Seja direto, respeitoso e sem filtro: separe FATO de NARRATIVA.
 
 BASE TEÓRICA OBRIGATÓRIA NA ANÁLISE FINAL:
@@ -59,7 +64,9 @@ const el = {
   btnClearContext: document.getElementById("btnClearContext"),
   keyWarning: document.getElementById("keyWarning"),
   messages: document.getElementById("messages"),
-  quickOptions: document.getElementById("quickOptions"),
+  questionBox: document.getElementById("questionBox"),
+  qbPrompt: document.getElementById("qbPrompt"),
+  qbOptions: document.getElementById("qbOptions"),
   chatForm: document.getElementById("chatForm"),
   chatInput: document.getElementById("chatInput"),
   btnSend: document.getElementById("btnSend"),
@@ -205,52 +212,97 @@ function updateUIState() {
   el.btnExport.disabled = state.messages.length === 0;
 }
 
+function extractQuestionBlock(text) {
+  const lines = text.split("\n");
+  let prompt = "";
+  const options = [];
+  const bodyLines = [];
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (/^PERGUNTA:\s*/i.test(trimmed)) {
+      prompt = trimmed.replace(/^PERGUNTA:\s*/i, "").trim();
+      continue;
+    }
+    if (/^OP[CÇ][AÃ]O:\s*/i.test(trimmed)) {
+      const opt = trimmed.replace(/^OP[CÇ][AÃ]O:\s*/i, "").trim();
+      if (opt) options.push(opt);
+      continue;
+    }
+    bodyLines.push(rawLine);
+  }
+
+  return {
+    body: bodyLines.join("\n").trim(),
+    prompt,
+    options,
+  };
+}
+
 function renderMessages() {
   el.messages.innerHTML = "";
-  for (const msg of state.messages) {
-    if (msg.role === "system") continue;
+  const total = state.messages.length;
+  state.messages.forEach((msg, index) => {
+    if (msg.role === "system") return;
     const div = document.createElement("div");
     div.className = `msg ${msg.role === "user" ? "msg-user" : "msg-assistant"}`;
-    div.textContent = msg.content.replace(/^OPÇÃO:\s*/gm, "• ");
+    if (msg.role === "assistant" && index === total - 1) {
+      const parsed = extractQuestionBlock(msg.content);
+      div.textContent = parsed.body || msg.content;
+    } else {
+      div.textContent = msg.content
+        .replace(/^PERGUNTA:\s*/gim, "")
+        .replace(/^OP[CÇ][AÃ]O:\s*/gim, "• ");
+    }
     el.messages.appendChild(div);
-  }
+  });
   el.messages.scrollTop = el.messages.scrollHeight;
-  renderQuickOptions();
+  renderQuestionBox();
   updateUIState();
 }
 
-function renderQuickOptions() {
+async function submitUserAnswer(answerText) {
+  if (!answerText || state.isLoading) return;
+  el.chatInput.value = "";
+  state.messages.push({ role: "user", content: answerText });
+  renderMessages();
+  await callOpenRouter();
+}
+
+function renderQuestionBox() {
   const last = state.messages[state.messages.length - 1];
-  el.quickOptions.innerHTML = "";
+  el.qbOptions.innerHTML = "";
   if (!last || last.role !== "assistant" || state.isLoading) {
-    el.quickOptions.classList.add("hidden");
+    el.questionBox.classList.add("hidden");
     return;
   }
 
-  const lines = last.content.split("\n");
-  const options = lines
-    .map((line) => line.trim())
-    .filter((line) => line.startsWith("OPÇÃO:"))
-    .map((line) => line.replace(/^OPÇÃO:\s*/, "").trim())
-    .filter(Boolean);
-
-  if (options.length === 0) {
-    el.quickOptions.classList.add("hidden");
+  const parsed = extractQuestionBlock(last.content);
+  if (!parsed.prompt && parsed.options.length === 0) {
+    el.questionBox.classList.add("hidden");
     return;
   }
 
-  for (const opt of options.slice(0, 6)) {
+  el.qbPrompt.textContent = parsed.prompt || "Escolha uma opção ou responda abaixo:";
+  for (const opt of parsed.options.slice(0, 6)) {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "quick-option-btn";
+    btn.className = "qb-option-btn";
     btn.textContent = opt;
-    btn.addEventListener("click", () => {
-      el.chatInput.value = el.chatInput.value ? `${el.chatInput.value}\n${opt}` : opt;
-      el.chatInput.focus();
-    });
-    el.quickOptions.appendChild(btn);
+    btn.addEventListener("click", () => submitUserAnswer(opt));
+    el.qbOptions.appendChild(btn);
   }
-  el.quickOptions.classList.remove("hidden");
+
+  const otherBtn = document.createElement("button");
+  otherBtn.type = "button";
+  otherBtn.className = "qb-option-btn qb-option-other";
+  otherBtn.textContent = "Outro (escrever minha resposta abaixo)";
+  otherBtn.addEventListener("click", () => {
+    el.chatInput.focus();
+  });
+  el.qbOptions.appendChild(otherBtn);
+
+  el.questionBox.classList.remove("hidden");
 }
 
 async function callOpenRouter() {
@@ -263,7 +315,7 @@ async function callOpenRouter() {
   state.isLoading = true;
   el.btnSend.disabled = true;
   el.btnSend.textContent = "Pensando...";
-  el.quickOptions.classList.add("hidden");
+  el.questionBox.classList.add("hidden");
 
   try {
     const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -425,11 +477,7 @@ el.startForm.addEventListener("submit", async (e) => {
 el.chatForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const text = el.chatInput.value.trim();
-  if (!text || state.isLoading) return;
-  el.chatInput.value = "";
-  state.messages.push({ role: "user", content: text });
-  renderMessages();
-  await callOpenRouter();
+  await submitUserAnswer(text);
 });
 
 el.chatInput.addEventListener("keydown", (e) => {
