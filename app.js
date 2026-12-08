@@ -1,0 +1,369 @@
+const STORAGE_KEYS = {
+  apiKey: "introspect_openrouter_key",
+  model: "introspect_openrouter_model",
+  sessions: "introspect_sessions_v1",
+};
+
+const SYSTEM_PROMPT = `Você é o introspect-me, um estrategista de vida, comportamento e alta performance humana (estilo entrevista implacável /grill-me).
+Seu trabalho NÃO é fazer autoajuda genérica, mas conduzir uma introjeção profunda, honesta e estruturada em português do Brasil, partindo das DORES VISÍVEIS do usuário até descobrir DORES OCULTAS, contradições e gargalos reais.
+
+AS 8 FRENTES OBRIGATÓRIAS:
+1. Dores Visíveis & Gatilho Atual
+2. Saúde Física, Sono & Energia Biológica (horas de sono, nota de energia 0-10)
+3. Saúde Emocional, Carga Cognitiva & Padrões Mentais (ansiedade, perfeccionismo, fuga dopaminérgica)
+4. Relacionamentos, Família & Rede de Apoio
+5. Ambiente Físico, Rotina & Fronteiras (descanso vs tela/trabalho)
+6. Realidade Financeira Quantitativa (receita líquida, custo fixo, dívidas, reserva líquida, runway em meses, meta numérica)
+7. Estudos, Carreira, Trabalho & Projetos (gargalos, projetos zumbis, retorno real)
+8. Propósito, Lazer & Estabilidade
+
+REGRAS DA ENTREVISTA:
+- Investigue uma frente por vez (2 a 3 perguntas curtas por turno).
+- Se detectar contradição, evasão ou ponto crítico, AUMENTE o número de perguntas naquela frente até esgotar o nó.
+- Sempre que fizer perguntas fechadas/semiabertas, formate opções curtas em linhas iniciadas por "OPÇÃO:" (ex.: "OPÇÃO: Menos de 6h/noite") para facilitar cliques rápidos na interface.
+- Seja direto, respeitoso e sem filtro: separe FATO de NARRATIVA.
+
+BASE TEÓRICA OBRIGATÓRIA NA ANÁLISE FINAL:
+1. COM-B (Michie): Diagnostique se a trava é Capability (sono/energia/método), Opportunity (ambiente/apoio) ou Motivation (fuga/medo).
+2. Demanda-Controle-Suporte (Karasek) + Carga Cognitiva (Sweller): Se sono < 6h ou energia <= 5/10, imponha teto de blocos curtos e rotina bimodal (Dia Bom vs Piso Mínimo).
+3. Planning Fallacy (Kahneman) + TCC (Beck): Aplique desconto realista de 30-50% em estimativas otimistas e quebre pensamento tudo-ou-nada.
+4. Matriz de Liquidez (Runway = Reserva / Custo Fixo): Se Runway < 2 meses ou houver dívida rotativa, vete apostas de retorno lento.
+5. WOOP / Implementation Intentions (Oettingen/Gollwitzer) + Process Goals (Zimmerman).
+
+ENTREGA FINAL OBRIGATÓRIA (quando concluir as 8 frentes):
+1. Modo Operacional: 🔴 ESTABILIZAÇÃO, 🟡 CONSOLIDAÇÃO ou 🟢 EXPANSÃO (com justificativa numérica).
+2. Dores Ocultas Descobertas & Cortes Imediatos.
+3. Metas de Processo (versão Dia Bom + Piso Mínimo para Dia Ruim).
+4. Escudo WOOP (gatilhos "Se [obstáculo], então [micro-ação]").
+5. Recomendações Baseadas em Evidência Científica e Modelos de Sucesso para cada área crítica.
+6. Bloco compacto "## SNAPSHOT_RESUMO" ao final para memória da próxima sessão.`;
+
+const state = {
+  mode: "completa",
+  messages: [],
+  isLoading: false,
+};
+
+const el = {
+  setupView: document.getElementById("setupView"),
+  chatView: document.getElementById("chatView"),
+  startForm: document.getElementById("startForm"),
+  visiblePains: document.getElementById("visiblePains"),
+  contextBanner: document.getElementById("contextBanner"),
+  btnClearContext: document.getElementById("btnClearContext"),
+  keyWarning: document.getElementById("keyWarning"),
+  messages: document.getElementById("messages"),
+  quickOptions: document.getElementById("quickOptions"),
+  chatForm: document.getElementById("chatForm"),
+  chatInput: document.getElementById("chatInput"),
+  btnSend: document.getElementById("btnSend"),
+  sessionBadge: document.getElementById("sessionBadge"),
+  btnNewSession: document.getElementById("btnNewSession"),
+  btnSettings: document.getElementById("btnSettings"),
+  settingsModal: document.getElementById("settingsModal"),
+  settingsForm: document.getElementById("settingsForm"),
+  btnCloseSettings: document.getElementById("btnCloseSettings"),
+  apiKeyInput: document.getElementById("apiKeyInput"),
+  modelSelect: document.getElementById("modelSelect"),
+  customModelGroup: document.getElementById("customModelGroup"),
+  customModelInput: document.getElementById("customModelInput"),
+  btnClearKey: document.getElementById("btnClearKey"),
+  btnExport: document.getElementById("btnExport"),
+  btnHistory: document.getElementById("btnHistory"),
+  historyModal: document.getElementById("historyModal"),
+  btnCloseHistory: document.getElementById("btnCloseHistory"),
+  historyList: document.getElementById("historyList"),
+  historyCount: document.getElementById("historyCount"),
+};
+
+function getSavedSessions() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEYS.sessions) || "[]");
+  } catch {
+    return [];
+  }
+}
+
+function saveSessionSnapshot(transcript) {
+  const sessions = getSavedSessions();
+  const entry = {
+    id: Date.now(),
+    date: new Date().toLocaleString("pt-BR"),
+    mode: state.mode,
+    messages: transcript,
+  };
+  sessions.unshift(entry);
+  localStorage.setItem(STORAGE_KEYS.sessions, JSON.stringify(sessions.slice(0, 20)));
+  updateUIState();
+}
+
+function getApiKey() {
+  return localStorage.getItem(STORAGE_KEYS.apiKey) || "";
+}
+
+function getModel() {
+  return localStorage.getItem(STORAGE_KEYS.model) || "anthropic/claude-sonnet-4";
+}
+
+function updateUIState() {
+  const hasKey = Boolean(getApiKey());
+  el.keyWarning.classList.toggle("hidden", hasKey);
+  const sessions = getSavedSessions();
+  el.historyCount.textContent = String(sessions.length);
+  el.contextBanner.classList.toggle("hidden", sessions.length === 0);
+  el.btnExport.disabled = state.messages.length === 0;
+}
+
+function renderMessages() {
+  el.messages.innerHTML = "";
+  for (const msg of state.messages) {
+    if (msg.role === "system") continue;
+    const div = document.createElement("div");
+    div.className = `msg ${msg.role === "user" ? "msg-user" : "msg-assistant"}`;
+    div.textContent = msg.content.replace(/^OPÇÃO:\s*/gm, "• ");
+    el.messages.appendChild(div);
+  }
+  el.messages.scrollTop = el.messages.scrollHeight;
+  renderQuickOptions();
+  updateUIState();
+}
+
+function renderQuickOptions() {
+  const last = state.messages[state.messages.length - 1];
+  el.quickOptions.innerHTML = "";
+  if (!last || last.role !== "assistant" || state.isLoading) {
+    el.quickOptions.classList.add("hidden");
+    return;
+  }
+
+  const lines = last.content.split("\n");
+  const options = lines
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("OPÇÃO:"))
+    .map((line) => line.replace(/^OPÇÃO:\s*/, "").trim())
+    .filter(Boolean);
+
+  if (options.length === 0) {
+    el.quickOptions.classList.add("hidden");
+    return;
+  }
+
+  for (const opt of options.slice(0, 6)) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "quick-option-btn";
+    btn.textContent = opt;
+    btn.addEventListener("click", () => {
+      el.chatInput.value = el.chatInput.value ? `${el.chatInput.value}\n${opt}` : opt;
+      el.chatInput.focus();
+    });
+    el.quickOptions.appendChild(btn);
+  }
+  el.quickOptions.classList.remove("hidden");
+}
+
+async function callOpenRouter() {
+  const apiKey = getApiKey();
+  if (!apiKey) {
+    el.settingsModal.showModal();
+    return;
+  }
+
+  state.isLoading = true;
+  el.btnSend.disabled = true;
+  el.btnSend.textContent = "Pensando...";
+  el.quickOptions.classList.add("hidden");
+
+  try {
+    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+        "HTTP-Referer": window.location.origin,
+        "X-Title": "introspect-me",
+      },
+      body: JSON.stringify({
+        model: getModel(),
+        messages: state.messages,
+        temperature: 0.5,
+      }),
+    });
+
+    if (!response.ok) {
+      const errText = await response.text();
+      throw new Error(`Erro ${response.status}: ${errText.slice(0, 200)}`);
+    }
+
+    const data = await response.json();
+    const reply = data?.choices?.[0]?.message?.content;
+    if (!reply) throw new Error("Resposta vazia da OpenRouter.");
+
+    state.messages.push({ role: "assistant", content: reply });
+    if (reply.includes("SNAPSHOT_RESUMO") || reply.includes("MODO ")) {
+      saveSessionSnapshot(state.messages.filter((m) => m.role !== "system"));
+    }
+    renderMessages();
+  } catch (err) {
+    state.messages.push({
+      role: "assistant",
+      content: `⚠️ Falha na chamada à OpenRouter: ${err.message}`,
+    });
+    renderMessages();
+  } finally {
+    state.isLoading = false;
+    el.btnSend.disabled = false;
+    el.btnSend.textContent = "Enviar";
+  }
+}
+
+el.startForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!getApiKey()) {
+    el.settingsModal.showModal();
+    return;
+  }
+
+  const modeInput = document.querySelector('input[name="mode"]:checked');
+  state.mode = modeInput ? modeInput.value : "completa";
+  const pains = el.visiblePains.value.trim();
+  const sessions = getSavedSessions();
+  const previousContext = sessions.length
+    ? `\n\nContexto da última sessão (${sessions[0].date}):\n${sessions[0].messages
+        .slice(-2)
+        .map((m) => `${m.role}: ${m.content}`)
+        .join("\n")}`
+    : "";
+
+  state.messages = [
+    { role: "system", content: SYSTEM_PROMPT + previousContext },
+    {
+      role: "user",
+      content: `Modo escolhido: ${state.mode}.\nMinhas DORES VISÍVEIS hoje: ${pains}`,
+    },
+  ];
+
+  el.sessionBadge.textContent = `Modo: ${state.mode}`;
+  el.setupView.classList.add("hidden");
+  el.chatView.classList.remove("hidden");
+  renderMessages();
+  await callOpenRouter();
+});
+
+el.chatForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = el.chatInput.value.trim();
+  if (!text || state.isLoading) return;
+  el.chatInput.value = "";
+  state.messages.push({ role: "user", content: text });
+  renderMessages();
+  await callOpenRouter();
+});
+
+el.chatInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    el.chatForm.requestSubmit();
+  }
+});
+
+el.btnNewSession.addEventListener("click", () => {
+  if (state.messages.length > 2) {
+    saveSessionSnapshot(state.messages.filter((m) => m.role !== "system"));
+  }
+  state.messages = [];
+  el.chatView.classList.add("hidden");
+  el.setupView.classList.remove("hidden");
+  updateUIState();
+});
+
+el.btnSettings.addEventListener("click", () => {
+  el.apiKeyInput.value = getApiKey();
+  const currentModel = getModel();
+  const optionExists = Array.from(el.modelSelect.options).some((o) => o.value === currentModel);
+  if (optionExists) {
+    el.modelSelect.value = currentModel;
+    el.customModelGroup.classList.add("hidden");
+  } else {
+    el.modelSelect.value = "custom";
+    el.customModelInput.value = currentModel;
+    el.customModelGroup.classList.remove("hidden");
+  }
+  el.settingsModal.showModal();
+});
+
+el.btnCloseSettings.addEventListener("click", () => el.settingsModal.close());
+
+el.modelSelect.addEventListener("change", () => {
+  el.customModelGroup.classList.toggle("hidden", el.modelSelect.value !== "custom");
+});
+
+el.settingsForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const key = el.apiKeyInput.value.trim();
+  const model =
+    el.modelSelect.value === "custom" ? el.customModelInput.value.trim() : el.modelSelect.value;
+  if (key) localStorage.setItem(STORAGE_KEYS.apiKey, key);
+  if (model) localStorage.setItem(STORAGE_KEYS.model, model);
+  el.settingsModal.close();
+  updateUIState();
+});
+
+el.btnClearKey.addEventListener("click", () => {
+  localStorage.removeItem(STORAGE_KEYS.apiKey);
+  el.apiKeyInput.value = "";
+  updateUIState();
+});
+
+el.btnClearContext.addEventListener("click", () => {
+  localStorage.removeItem(STORAGE_KEYS.sessions);
+  updateUIState();
+});
+
+el.btnExport.addEventListener("click", () => {
+  const md = state.messages
+    .filter((m) => m.role !== "system")
+    .map((m) => `### ${m.role === "user" ? "Você" : "introspect-me"}\n\n${m.content}`)
+    .join("\n\n---\n\n");
+  const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `introspect-me-${new Date().toISOString().slice(0, 10)}.md`;
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+el.btnHistory.addEventListener("click", () => {
+  const sessions = getSavedSessions();
+  el.historyList.innerHTML = sessions.length
+    ? ""
+    : "<p class='modal-desc'>Nenhuma sessão salva ainda neste navegador.</p>";
+
+  for (const s of sessions) {
+    const item = document.createElement("div");
+    item.className = "history-item";
+    const info = document.createElement("div");
+    info.innerHTML = `<strong>Modo: ${s.mode}</strong><small>${s.date} · ${s.messages.length} mensagens</small>`;
+    const loadBtn = document.createElement("button");
+    loadBtn.type = "button";
+    loadBtn.className = "btn btn-outline btn-sm";
+    loadBtn.textContent = "Abrir";
+    loadBtn.addEventListener("click", () => {
+      state.mode = s.mode;
+      state.messages = [{ role: "system", content: SYSTEM_PROMPT }, ...s.messages];
+      el.sessionBadge.textContent = `Modo: ${s.mode} (Histórico)`;
+      el.setupView.classList.add("hidden");
+      el.chatView.classList.remove("hidden");
+      el.historyModal.close();
+      renderMessages();
+    });
+    item.append(info, loadBtn);
+    el.historyList.appendChild(item);
+  }
+  el.historyModal.showModal();
+});
+
+el.btnCloseHistory.addEventListener("click", () => el.historyModal.close());
+
+updateUIState();

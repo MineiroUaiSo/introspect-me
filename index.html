@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>introspect-me — Bússola de Decisão e Clareza</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">◎</span>
+        <div>
+          <h1>introspect-me</h1>
+          <p class="subtitle">Introjeção estratégica · 8 Frentes · Base científica</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="btnHistory" class="btn btn-ghost" type="button">Histórico (<span id="historyCount">0</span>)</button>
+        <button id="btnExport" class="btn btn-ghost" type="button" disabled>Exportar .md</button>
+        <button id="btnSettings" class="btn btn-outline" type="button">Chave OpenRouter</button>
+      </div>
+    </header>
+
+    <main id="setupView" class="setup-view">
+      <section class="intro-hero">
+        <span class="eyebrow">MOTOR GRILL-ME + EVIDÊNCIA CIENTÍFICA</span>
+        <h2>Antes de acelerar, enxergue o terreno real.</h2>
+        <p class="lead">
+          Uma entrevista direta, sem filtro e estruturada nas 8 frentes da sua vida para descobrir dores ocultas,
+          calibrar energia e finanças e gerar metas executáveis para dias bons e dias difíceis.
+        </p>
+      </section>
+
+      <section class="fronts-strip" aria-label="As 8 Frentes Analisadas">
+        <h3>As 8 frentes investigadas</h3>
+        <ol class="fronts-grid">
+          <li><span>01</span> Dores Visíveis &amp; Gatilho</li>
+          <li><span>02</span> Saúde Física, Sono &amp; Energia</li>
+          <li><span>03</span> Emocional &amp; Carga Cognitiva</li>
+          <li><span>04</span> Relacionamentos &amp; Rede</li>
+          <li><span>05</span> Ambiente, Rotina &amp; Fronteiras</li>
+          <li><span>06</span> Finanças &amp; Runway Real</li>
+          <li><span>07</span> Estudos, Carreira &amp; Projetos</li>
+          <li><span>08</span> Propósito, Lazer &amp; Estabilidade</li>
+        </ol>
+      </section>
+
+      <form id="startForm" class="start-card">
+        <div class="field-group">
+          <label class="field-label">Modo da sessão</label>
+          <div class="mode-pills" role="radiogroup" aria-label="Modo da sessão">
+            <label class="mode-pill">
+              <input type="radio" name="mode" value="completa" checked />
+              <span><strong>Completa</strong><small>Todas as 8 frentes (10–15 min)</small></span>
+            </label>
+            <label class="mode-pill">
+              <input type="radio" name="mode" value="check-in" />
+              <span><strong>Check-in Rápido</strong><small>Calibração semanal (5 min)</small></span>
+            </label>
+            <label class="mode-pill">
+              <input type="radio" name="mode" value="pre-projeto" />
+              <span><strong>Pré-Projeto / Decisão</strong><small>Testa viabilidade antes de agir</small></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="visiblePains" class="field-label">
+            Quais são suas <strong>DORES VISÍVEIS</strong> hoje?
+            <span class="hint">O que está pesando agora na sua rotina, estudos, finanças, casa ou trabalho?</span>
+          </label>
+          <textarea
+            id="visiblePains"
+            rows="4"
+            required
+            placeholder="Ex.: Estou exausto, sinto que não rendo nos estudos, o dinheiro está apertado e não consigo desligar a cabeça à noite..."
+          ></textarea>
+        </div>
+
+        <div id="contextBanner" class="context-banner hidden">
+          <span>Memória local detectada: a última sessão será considerada automaticamente neste início.</span>
+          <button id="btnClearContext" type="button" class="link-btn">Limpar memória</button>
+        </div>
+
+        <div class="form-footer">
+          <p id="keyWarning" class="key-warning hidden">
+            Configure sua chave da OpenRouter (salva apenas no seu navegador) antes de iniciar.
+          </p>
+          <button id="btnStart" class="btn btn-primary" type="submit">Iniciar Introjeção</button>
+        </div>
+      </form>
+    </main>
+
+    <main id="chatView" class="chat-view hidden">
+      <div class="chat-bar">
+        <span id="sessionBadge" class="session-badge">Sessão Completa</span>
+        <button id="btnNewSession" class="btn btn-ghost btn-sm" type="button">Nova sessão</button>
+      </div>
+
+      <div id="messages" class="messages" aria-live="polite"></div>
+
+      <div id="quickOptions" class="quick-options hidden" aria-label="Opções rápidas sugeridas"></div>
+
+      <form id="chatForm" class="chat-input-bar">
+        <textarea
+          id="chatInput"
+          rows="2"
+          placeholder="Responda com fatos e honestidade... (Enter envia, Shift+Enter quebra linha)"
+        ></textarea>
+        <button id="btnSend" class="btn btn-primary" type="submit">Enviar</button>
+      </form>
+    </main>
+  </div>
+
+  <!-- Modal Configurações OpenRouter (BYOK localStorage) -->
+  <dialog id="settingsModal" class="modal">
+    <form id="settingsForm" method="dialog" class="modal-card">
+      <div class="modal-head">
+        <h3>Configuração OpenRouter (BYOK)</h3>
+        <button id="btnCloseSettings" type="button" class="icon-btn" aria-label="Fechar">✕</button>
+      </div>
+      <p class="modal-desc">
+        Sua chave fica salva <strong>exclusivamente no <code>localStorage</code> deste navegador</strong> e nunca é enviada para outro servidor além da API da OpenRouter.
+      </p>
+      <div class="field-group">
+        <label for="apiKeyInput" class="field-label">OpenRouter API Key</label>
+        <input id="apiKeyInput" type="password" placeholder="sk-or-v1-..." autocomplete="off" />
+      </div>
+      <div class="field-group">
+        <label for="modelSelect" class="field-label">Modelo</label>
+        <select id="modelSelect">
+          <option value="anthropic/claude-sonnet-4">Claude Sonnet 4 (Recomendado)</option>
+          <option value="google/gemini-2.5-flash">Gemini 2.5 Flash (Rápido e econômico)</option>
+          <option value="google/gemini-2.5-pro">Gemini 2.5 Pro</option>
+          <option value="openai/gpt-4o-mini">GPT-4o Mini</option>
+          <option value="custom">Outro (digitar ID abaixo)</option>
+        </select>
+      </div>
+      <div id="customModelGroup" class="field-group hidden">
+        <label for="customModelInput" class="field-label">ID do modelo na OpenRouter</label>
+        <input id="customModelInput" type="text" placeholder="ex: anthropic/claude-3.7-sonnet" />
+      </div>
+      <div class="modal-actions">
+        <button id="btnClearKey" type="button" class="btn btn-ghost">Remover chave</button>
+        <button type="submit" class="btn btn-primary">Salvar no navegador</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal Histórico -->
+  <dialog id="historyModal" class="modal">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <h3>Sessões salvas neste navegador</h3>
+        <button id="btnCloseHistory" type="button" class="icon-btn" aria-label="Fechar">✕</button>
+      </div>
+      <div id="historyList" class="history-list"></div>
+    </div>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
