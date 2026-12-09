@@ -107,27 +107,51 @@
       </form>
     </main>
 
-    <main id="chatView" class="chat-view hidden">
+    <main id="quizView" class="quiz-view hidden">
       <div class="chat-bar">
         <span id="sessionBadge" class="session-badge">Sessão Completa</span>
-        <button id="btnNewSession" class="btn btn-ghost btn-sm" type="button">Nova sessão</button>
+        <div class="quiz-bar-actions">
+          <button id="btnTranscript" class="btn btn-ghost btn-sm" type="button">Ver respostas</button>
+          <button id="btnNewSession" class="btn btn-ghost btn-sm" type="button">Nova sessão</button>
+        </div>
       </div>
 
-      <div id="messages" class="messages" aria-live="polite"></div>
+      <section id="quizCard" class="quiz-card" aria-live="polite">
+        <div id="quizLoading" class="quiz-loading hidden">
+          <span class="spinner" aria-hidden="true"></span>
+          <p id="quizLoadingText">Analisando sua resposta e preparando a próxima pergunta...</p>
+        </div>
 
-      <div id="questionBox" class="question-box hidden" aria-label="Pergunta atual">
-        <p id="qbPrompt" class="qb-prompt"></p>
-        <div id="qbOptions" class="qb-options"></div>
+        <div id="quizBody">
+          <p id="quizFront" class="quiz-front"></p>
+          <div id="quizAnalysis" class="quiz-analysis hidden"></div>
+          <h2 id="quizPrompt" class="quiz-prompt"></h2>
+
+          <div id="quizOptions" class="quiz-options" role="group" aria-label="Opções de resposta"></div>
+
+          <div id="otherBox" class="other-box hidden">
+            <label for="otherInput" class="field-label">Detalhe com suas palavras (ou informe o número exato):</label>
+            <textarea id="otherInput" rows="3" placeholder="Digite aqui..."></textarea>
+          </div>
+
+          <div class="quiz-footer">
+            <span id="quizHint" class="quiz-hint">Selecione uma opção para continuar</span>
+            <button id="btnNextQuestion" class="btn btn-primary" type="button" disabled>Continuar →</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <main id="reportView" class="report-view hidden">
+      <div class="chat-bar">
+        <span id="reportBadge" class="session-badge">Plano Final</span>
+        <div class="quiz-bar-actions">
+          <button id="btnReportTranscript" class="btn btn-ghost btn-sm" type="button">Ver respostas</button>
+          <button id="btnReportExport" class="btn btn-outline btn-sm" type="button">Exportar .md</button>
+          <button id="btnReportNew" class="btn btn-primary btn-sm" type="button">Nova sessão</button>
+        </div>
       </div>
-
-      <form id="chatForm" class="chat-input-bar">
-        <textarea
-          id="chatInput"
-          rows="2"
-          placeholder="Responda com fatos e honestidade... (Enter envia, Shift+Enter quebra linha)"
-        ></textarea>
-        <button id="btnSend" class="btn btn-primary" type="submit">Enviar</button>
-      </form>
+      <article id="reportContent" class="report-card"></article>
     </main>
   </div>
 
@@ -205,6 +229,17 @@
         <button type="submit" class="btn btn-primary">Salvar perfil</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Modal Transcrição da Sessão Atual -->
+  <dialog id="transcriptModal" class="modal">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <h3>Respostas desta sessão</h3>
+        <button id="btnCloseTranscript" type="button" class="icon-btn" aria-label="Fechar">✕</button>
+      </div>
+      <div id="transcriptList" class="transcript-list"></div>
+    </div>
   </dialog>
 
   <script src="app.js"></script>

@@ -19,16 +19,19 @@ AS 8 FRENTES OBRIGATÓRIAS:
 7. Estudos, Carreira, Trabalho & Projetos (gargalos, projetos zumbis, retorno real)
 8. Propósito, Lazer & Estabilidade
 
-REGRAS DA ENTREVISTA:
-- Investigue uma frente por vez, fazendo EXATAMENTE 1 PERGUNTA POR TURNO (nunca mande 2 ou 3 perguntas na mesma mensagem).
+REGRAS ESTRITAS DE FORMATO DA ENTREVISTA (QUESTIONÁRIO):
+- Faça EXATAMENTE 1 PERGUNTA POR TURNO. Nunca envie 2 ou mais perguntas na mesma resposta.
 - Se detectar contradição, evasão ou ponto crítico, faça mais rodadas de 1 pergunta naquela mesma frente até esgotar o nó.
-- Sempre termine a mensagem com exatamente este bloco para a caixa de pergunta da interface:
-PERGUNTA: <texto curto e direto da única pergunta do turno>
+- Durante toda a entrevista (antes do relatório final), responda ESTRITAMENTE neste formato:
+FRENTE: <Nome da frente atual, ex: Frente 1/8 — Dores Visíveis & Gatilho>
+ANALISE: <1 a 2 frases diretas, sem filtro, separando fato de narrativa sobre o que o usuário acabou de responder>
+TIPO: <UNICA ou MULTIPLA>
+PERGUNTA: <A única pergunta objetiva deste turno>
 OPÇÃO: <opção 1>
 OPÇÃO: <opção 2>
 OPÇÃO: <opção 3>
-(Não inclua opção "Outro", pois a interface já adiciona "Outro" automaticamente.)
-- Seja direto, respeitoso e sem filtro: separe FATO de NARRATIVA.
+OPÇÃO: <opção 4>
+- NÃO inclua opção "Outro" na lista, pois a interface já exibe a opção "Outro" automaticamente em todas as perguntas.
 
 BASE TEÓRICA OBRIGATÓRIA NA ANÁLISE FINAL:
 1. COM-B (Michie): Diagnostique se a trava é Capability (sono/energia/método), Opportunity (ambiente/apoio) ou Motivation (fuga/medo).
@@ -37,7 +40,8 @@ BASE TEÓRICA OBRIGATÓRIA NA ANÁLISE FINAL:
 4. Matriz de Liquidez (Runway = Reserva / Custo Fixo): Se Runway < 2 meses ou houver dívida rotativa, vete apostas de retorno lento.
 5. WOOP / Implementation Intentions (Oettingen/Gollwitzer) + Process Goals (Zimmerman).
 
-ENTREGA FINAL OBRIGATÓRIA (quando concluir as 8 frentes):
+RELATÓRIO FINAL (somente quando concluir as frentes necessárias):
+Comece a mensagem com "RELATORIO_FINAL:" e entregue:
 1. Modo Operacional: 🔴 ESTABILIZAÇÃO, 🟡 CONSOLIDAÇÃO ou 🟢 EXPANSÃO (com justificativa numérica).
 2. Dores Ocultas Descobertas & Cortes Imediatos.
 3. Metas de Processo (versão Dia Bom + Piso Mínimo para Dia Ruim).
@@ -50,11 +54,15 @@ const state = {
   messages: [],
   isLoading: false,
   editingProfileId: null,
+  currentQuestion: null,
+  selectedOptions: new Set(),
+  otherSelected: false,
 };
 
 const el = {
   setupView: document.getElementById("setupView"),
-  chatView: document.getElementById("chatView"),
+  quizView: document.getElementById("quizView"),
+  reportView: document.getElementById("reportView"),
   startForm: document.getElementById("startForm"),
   profileSelect: document.getElementById("profileSelect"),
   btnNewProfile: document.getElementById("btnNewProfile"),
@@ -63,15 +71,25 @@ const el = {
   contextBanner: document.getElementById("contextBanner"),
   btnClearContext: document.getElementById("btnClearContext"),
   keyWarning: document.getElementById("keyWarning"),
-  messages: document.getElementById("messages"),
-  questionBox: document.getElementById("questionBox"),
-  qbPrompt: document.getElementById("qbPrompt"),
-  qbOptions: document.getElementById("qbOptions"),
-  chatForm: document.getElementById("chatForm"),
-  chatInput: document.getElementById("chatInput"),
-  btnSend: document.getElementById("btnSend"),
   sessionBadge: document.getElementById("sessionBadge"),
+  btnTranscript: document.getElementById("btnTranscript"),
   btnNewSession: document.getElementById("btnNewSession"),
+  quizLoading: document.getElementById("quizLoading"),
+  quizLoadingText: document.getElementById("quizLoadingText"),
+  quizBody: document.getElementById("quizBody"),
+  quizFront: document.getElementById("quizFront"),
+  quizAnalysis: document.getElementById("quizAnalysis"),
+  quizPrompt: document.getElementById("quizPrompt"),
+  quizOptions: document.getElementById("quizOptions"),
+  otherBox: document.getElementById("otherBox"),
+  otherInput: document.getElementById("otherInput"),
+  quizHint: document.getElementById("quizHint"),
+  btnNextQuestion: document.getElementById("btnNextQuestion"),
+  reportBadge: document.getElementById("reportBadge"),
+  reportContent: document.getElementById("reportContent"),
+  btnReportTranscript: document.getElementById("btnReportTranscript"),
+  btnReportExport: document.getElementById("btnReportExport"),
+  btnReportNew: document.getElementById("btnReportNew"),
   btnSettings: document.getElementById("btnSettings"),
   settingsModal: document.getElementById("settingsModal"),
   settingsForm: document.getElementById("settingsForm"),
@@ -95,6 +113,9 @@ const el = {
   profileFileInput: document.getElementById("profileFileInput"),
   profileContextInput: document.getElementById("profileContextInput"),
   btnDeleteProfile: document.getElementById("btnDeleteProfile"),
+  transcriptModal: document.getElementById("transcriptModal"),
+  btnCloseTranscript: document.getElementById("btnCloseTranscript"),
+  transcriptList: document.getElementById("transcriptList"),
 };
 
 function loadProfiles() {
@@ -105,7 +126,7 @@ function loadProfiles() {
       if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     }
   } catch {
-    // fallback para criação de perfil padrão
+    // fallback para perfil padrão
   }
 
   let migratedSessions = [];
@@ -141,10 +162,6 @@ function getActiveProfile() {
 function setActiveProfileId(id) {
   localStorage.setItem(STORAGE_KEYS.activeProfileId, id);
   updateUIState();
-}
-
-function getSavedSessions() {
-  return getActiveProfile().sessions || [];
 }
 
 function saveSessionSnapshot(transcript) {
@@ -212,97 +229,178 @@ function updateUIState() {
   el.btnExport.disabled = state.messages.length === 0;
 }
 
-function extractQuestionBlock(text) {
-  const lines = text.split("\n");
+function parseAssistantReply(text) {
+  const isFinalReport =
+    /^RELATORIO_FINAL:/im.test(text) ||
+    text.includes("## SNAPSHOT_RESUMO") ||
+    (!/PERGUNTA:/i.test(text) && !/OP[CÇ][AÃ]O:/i.test(text) && text.length > 900);
+
+  if (isFinalReport) {
+    return {
+      isReport: true,
+      reportText: text.replace(/^RELATORIO_FINAL:\s*/i, "").trim(),
+    };
+  }
+
+  let front = "";
+  let analysis = "";
+  let isMulti = false;
   let prompt = "";
   const options = [];
-  const bodyLines = [];
+  const fallbackLines = [];
 
-  for (const rawLine of lines) {
-    const trimmed = rawLine.trim();
-    if (/^PERGUNTA:\s*/i.test(trimmed)) {
-      prompt = trimmed.replace(/^PERGUNTA:\s*/i, "").trim();
-      continue;
+  for (const rawLine of text.split("\n")) {
+    const line = rawLine.trim();
+    if (/^FRENTE:\s*/i.test(line)) {
+      front = line.replace(/^FRENTE:\s*/i, "").trim();
+    } else if (/^AN[AÁ]LISE:\s*/i.test(line)) {
+      analysis = line.replace(/^AN[AÁ]LISE:\s*/i, "").trim();
+    } else if (/^TIPO:\s*/i.test(line)) {
+      isMulti = /M[UÚ]LTIPLA/i.test(line);
+    } else if (/^PERGUNTA:\s*/i.test(line)) {
+      prompt = line.replace(/^PERGUNTA:\s*/i, "").trim();
+    } else if (/^OP[CÇ][AÃ]O:\s*/i.test(line)) {
+      const opt = line.replace(/^OP[CÇ][AÃ]O:\s*/i, "").trim();
+      if (opt && !/^outro\b/i.test(opt)) options.push(opt);
+    } else if (line) {
+      fallbackLines.push(line);
     }
-    if (/^OP[CÇ][AÃ]O:\s*/i.test(trimmed)) {
-      const opt = trimmed.replace(/^OP[CÇ][AÃ]O:\s*/i, "").trim();
-      if (opt) options.push(opt);
-      continue;
+  }
+
+  if (!prompt) {
+    const questionLine = fallbackLines.find((l) => l.endsWith("?"));
+    prompt = questionLine || "Responda abaixo para continuar:";
+    if (!analysis && fallbackLines.length > 0) {
+      analysis = fallbackLines.filter((l) => l !== questionLine).join(" ");
     }
-    bodyLines.push(rawLine);
   }
 
   return {
-    body: bodyLines.join("\n").trim(),
+    isReport: false,
+    front: front || "Investigação em andamento",
+    analysis,
+    isMulti,
     prompt,
     options,
   };
 }
 
-function renderMessages() {
-  el.messages.innerHTML = "";
-  const total = state.messages.length;
-  state.messages.forEach((msg, index) => {
-    if (msg.role === "system") return;
-    const div = document.createElement("div");
-    div.className = `msg ${msg.role === "user" ? "msg-user" : "msg-assistant"}`;
-    if (msg.role === "assistant" && index === total - 1) {
-      const parsed = extractQuestionBlock(msg.content);
-      div.textContent = parsed.body || msg.content;
-    } else {
-      div.textContent = msg.content
-        .replace(/^PERGUNTA:\s*/gim, "")
-        .replace(/^OP[CÇ][AÃ]O:\s*/gim, "• ");
-    }
-    el.messages.appendChild(div);
-  });
-  el.messages.scrollTop = el.messages.scrollHeight;
-  renderQuestionBox();
-  updateUIState();
+function updateNextButtonState() {
+  const hasSelection = state.selectedOptions.size > 0;
+  const hasOtherText = state.otherSelected && el.otherInput.value.trim().length > 0;
+  const canProceed = hasSelection || hasOtherText;
+  el.btnNextQuestion.disabled = !canProceed || state.isLoading;
 }
 
-async function submitUserAnswer(answerText) {
-  if (!answerText || state.isLoading) return;
-  el.chatInput.value = "";
-  state.messages.push({ role: "user", content: answerText });
-  renderMessages();
-  await callOpenRouter();
-}
+function renderQuestionCard(parsed) {
+  state.currentQuestion = parsed;
+  state.selectedOptions.clear();
+  state.otherSelected = false;
+  el.otherInput.value = "";
+  el.otherBox.classList.add("hidden");
 
-function renderQuestionBox() {
-  const last = state.messages[state.messages.length - 1];
-  el.qbOptions.innerHTML = "";
-  if (!last || last.role !== "assistant" || state.isLoading) {
-    el.questionBox.classList.add("hidden");
-    return;
+  el.quizFront.textContent = parsed.front;
+  if (parsed.analysis) {
+    el.quizAnalysis.textContent = parsed.analysis;
+    el.quizAnalysis.classList.remove("hidden");
+  } else {
+    el.quizAnalysis.classList.add("hidden");
   }
+  el.quizPrompt.textContent = parsed.prompt;
+  el.quizHint.textContent = parsed.isMulti
+    ? "Você pode marcar uma ou mais opções (e complementar em Outro)"
+    : "Selecione uma opção (ou Outro para responder com suas palavras)";
 
-  const parsed = extractQuestionBlock(last.content);
-  if (!parsed.prompt && parsed.options.length === 0) {
-    el.questionBox.classList.add("hidden");
-    return;
-  }
+  el.quizOptions.innerHTML = "";
 
-  el.qbPrompt.textContent = parsed.prompt || "Escolha uma opção ou responda abaixo:";
-  for (const opt of parsed.options.slice(0, 6)) {
+  const makeOptionButton = (labelText, isOther = false) => {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "qb-option-btn";
-    btn.textContent = opt;
-    btn.addEventListener("click", () => submitUserAnswer(opt));
-    el.qbOptions.appendChild(btn);
+    btn.className = `quiz-option${isOther ? " quiz-option-other" : ""}`;
+
+    const marker = document.createElement("span");
+    marker.className = `quiz-marker${parsed.isMulti ? " multi" : ""}`;
+    marker.textContent = "";
+
+    const label = document.createElement("span");
+    label.textContent = labelText;
+
+    btn.append(marker, label);
+
+    btn.addEventListener("click", () => {
+      if (isOther) {
+        if (!parsed.isMulti) {
+          state.selectedOptions.clear();
+          el.quizOptions.querySelectorAll(".quiz-option").forEach((b) => {
+            if (b !== btn) {
+              b.classList.remove("selected");
+              b.querySelector(".quiz-marker").textContent = "";
+            }
+          });
+        }
+        state.otherSelected = !state.otherSelected;
+        btn.classList.toggle("selected", state.otherSelected);
+        marker.textContent = state.otherSelected ? "✓" : "";
+        el.otherBox.classList.toggle("hidden", !state.otherSelected);
+        if (state.otherSelected) el.otherInput.focus();
+      } else {
+        if (!parsed.isMulti) {
+          state.selectedOptions.clear();
+          state.otherSelected = false;
+          el.otherBox.classList.add("hidden");
+          el.quizOptions.querySelectorAll(".quiz-option").forEach((b) => {
+            b.classList.remove("selected");
+            b.querySelector(".quiz-marker").textContent = "";
+          });
+          state.selectedOptions.add(labelText);
+          btn.classList.add("selected");
+          marker.textContent = "✓";
+        } else {
+          if (state.selectedOptions.has(labelText)) {
+            state.selectedOptions.delete(labelText);
+            btn.classList.remove("selected");
+            marker.textContent = "";
+          } else {
+            state.selectedOptions.add(labelText);
+            btn.classList.add("selected");
+            marker.textContent = "✓";
+          }
+        }
+      }
+      updateNextButtonState();
+    });
+
+    return btn;
+  };
+
+  for (const opt of parsed.options.slice(0, 6)) {
+    el.quizOptions.appendChild(makeOptionButton(opt, false));
+  }
+  el.quizOptions.appendChild(makeOptionButton("Outro (especificar / escrever minha resposta)", true));
+
+  if (parsed.options.length === 0) {
+    const otherBtn = el.quizOptions.querySelector(".quiz-option-other");
+    otherBtn.click();
   }
 
-  const otherBtn = document.createElement("button");
-  otherBtn.type = "button";
-  otherBtn.className = "qb-option-btn qb-option-other";
-  otherBtn.textContent = "Outro (escrever minha resposta abaixo)";
-  otherBtn.addEventListener("click", () => {
-    el.chatInput.focus();
-  });
-  el.qbOptions.appendChild(otherBtn);
+  updateNextButtonState();
+}
 
-  el.questionBox.classList.remove("hidden");
+function showLoading(isLoading, customText = "Analisando sua resposta e preparando a próxima pergunta...") {
+  state.isLoading = isLoading;
+  el.quizLoadingText.textContent = customText;
+  el.quizLoading.classList.toggle("hidden", !isLoading);
+  el.quizBody.classList.toggle("hidden", isLoading);
+  updateNextButtonState();
+}
+
+function showReport(reportText) {
+  const profile = getActiveProfile();
+  el.reportBadge.textContent = `${profile.name} · Plano Final (${state.mode})`;
+  el.reportContent.textContent = reportText;
+  el.quizView.classList.add("hidden");
+  el.reportView.classList.remove("hidden");
+  updateUIState();
 }
 
 async function callOpenRouter() {
@@ -312,10 +410,7 @@ async function callOpenRouter() {
     return;
   }
 
-  state.isLoading = true;
-  el.btnSend.disabled = true;
-  el.btnSend.textContent = "Pensando...";
-  el.questionBox.classList.add("hidden");
+  showLoading(true);
 
   try {
     const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -329,7 +424,7 @@ async function callOpenRouter() {
       body: JSON.stringify({
         model: getModel(),
         messages: state.messages,
-        temperature: 0.5,
+        temperature: 0.45,
         max_tokens: 4096,
       }),
     });
@@ -344,22 +439,55 @@ async function callOpenRouter() {
     if (!reply) throw new Error("Resposta vazia da OpenRouter.");
 
     state.messages.push({ role: "assistant", content: reply });
-    if (reply.includes("SNAPSHOT_RESUMO") || reply.includes("MODO ")) {
+    const parsed = parseAssistantReply(reply);
+
+    if (parsed.isReport) {
       saveSessionSnapshot(state.messages.filter((m) => m.role !== "system"));
+      showReport(parsed.reportText);
+    } else {
+      renderQuestionCard(parsed);
     }
-    renderMessages();
   } catch (err) {
-    state.messages.push({
-      role: "assistant",
-      content: `⚠️ Falha na chamada à OpenRouter: ${err.message}`,
+    renderQuestionCard({
+      isReport: false,
+      front: "Erro de conexão",
+      analysis: `⚠️ Falha na chamada à OpenRouter: ${err.message}`,
+      isMulti: false,
+      prompt: "Deseja tentar novamente ou ajustar a chave/modelo?",
+      options: ["Tentar reenviar agora"],
     });
-    renderMessages();
   } finally {
-    state.isLoading = false;
-    el.btnSend.disabled = false;
-    el.btnSend.textContent = "Enviar";
+    showLoading(false);
+    updateUIState();
   }
 }
+
+async function submitCurrentAnswer() {
+  if (state.isLoading) return;
+  const parts = Array.from(state.selectedOptions);
+  const otherText = state.otherSelected ? el.otherInput.value.trim() : "";
+  if (otherText) parts.push(otherText);
+  const answerText = parts.join(" | ");
+  if (!answerText) return;
+
+  if (answerText === "Tentar reenviar agora" && state.messages[state.messages.length - 1]?.role === "user") {
+    await callOpenRouter();
+    return;
+  }
+
+  state.messages.push({ role: "user", content: answerText });
+  await callOpenRouter();
+}
+
+el.btnNextQuestion.addEventListener("click", submitCurrentAnswer);
+
+el.otherInput.addEventListener("input", updateNextButtonState);
+el.otherInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    if (!el.btnNextQuestion.disabled) submitCurrentAnswer();
+  }
+});
 
 el.profileSelect.addEventListener("change", () => {
   setActiveProfileId(el.profileSelect.value);
@@ -392,8 +520,7 @@ el.btnCloseProfile.addEventListener("click", () => el.profileModal.close());
 el.profileFileInput.addEventListener("change", async (e) => {
   const file = e.target.files?.[0];
   if (!file) return;
-  const text = await file.text();
-  el.profileContextInput.value = text;
+  el.profileContextInput.value = await file.text();
 });
 
 el.profileForm.addEventListener("submit", (e) => {
@@ -469,33 +596,49 @@ el.startForm.addEventListener("submit", async (e) => {
 
   el.sessionBadge.textContent = `${profile.name} · Modo: ${state.mode}`;
   el.setupView.classList.add("hidden");
-  el.chatView.classList.remove("hidden");
-  renderMessages();
+  el.reportView.classList.add("hidden");
+  el.quizView.classList.remove("hidden");
   await callOpenRouter();
 });
 
-el.chatForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const text = el.chatInput.value.trim();
-  await submitUserAnswer(text);
-});
-
-el.chatInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey) {
-    e.preventDefault();
-    el.chatForm.requestSubmit();
-  }
-});
-
-el.btnNewSession.addEventListener("click", () => {
+function resetToSetup() {
   if (state.messages.length > 2) {
-    saveSessionSnapshot(state.messages.filter((m) => m.role !== "system"));
+    const last = state.messages[state.messages.length - 1];
+    const alreadySaved = last?.role === "assistant" && parseAssistantReply(last.content).isReport;
+    if (!alreadySaved) {
+      saveSessionSnapshot(state.messages.filter((m) => m.role !== "system"));
+    }
   }
   state.messages = [];
-  el.chatView.classList.add("hidden");
+  el.quizView.classList.add("hidden");
+  el.reportView.classList.add("hidden");
   el.setupView.classList.remove("hidden");
   updateUIState();
-});
+}
+
+el.btnNewSession.addEventListener("click", resetToSetup);
+el.btnReportNew.addEventListener("click", resetToSetup);
+
+function openTranscriptModal() {
+  const profile = getActiveProfile();
+  el.transcriptList.innerHTML = "";
+  for (const m of state.messages) {
+    if (m.role === "system") continue;
+    const item = document.createElement("div");
+    item.className = "transcript-item";
+    const author = document.createElement("strong");
+    author.textContent = m.role === "user" ? profile.name.toUpperCase() : "INTROSPECT-ME";
+    const body = document.createElement("div");
+    body.textContent = m.content;
+    item.append(author, body);
+    el.transcriptList.appendChild(item);
+  }
+  el.transcriptModal.showModal();
+}
+
+el.btnTranscript.addEventListener("click", openTranscriptModal);
+el.btnReportTranscript.addEventListener("click", openTranscriptModal);
+el.btnCloseTranscript.addEventListener("click", () => el.transcriptModal.close());
 
 el.btnSettings.addEventListener("click", () => {
   el.apiKeyInput.value = getApiKey();
@@ -547,7 +690,7 @@ el.btnClearContext.addEventListener("click", () => {
   updateUIState();
 });
 
-el.btnExport.addEventListener("click", () => {
+function exportMarkdown() {
   const profile = getActiveProfile();
   const md = state.messages
     .filter((m) => m.role !== "system")
@@ -560,7 +703,10 @@ el.btnExport.addEventListener("click", () => {
   a.download = `introspect-me-${profile.name.toLowerCase().replace(/\s+/g, "-")}-${new Date().toISOString().slice(0, 10)}.md`;
   a.click();
   URL.revokeObjectURL(url);
-});
+}
+
+el.btnExport.addEventListener("click", exportMarkdown);
+el.btnReportExport.addEventListener("click", exportMarkdown);
 
 el.btnHistory.addEventListener("click", () => {
   const profile = getActiveProfile();
@@ -581,11 +727,19 @@ el.btnHistory.addEventListener("click", () => {
     loadBtn.addEventListener("click", () => {
       state.mode = s.mode;
       state.messages = [{ role: "system", content: SYSTEM_PROMPT }, ...s.messages];
-      el.sessionBadge.textContent = `${profile.name} · Modo: ${s.mode} (Histórico)`;
-      el.setupView.classList.add("hidden");
-      el.chatView.classList.remove("hidden");
       el.historyModal.close();
-      renderMessages();
+      el.setupView.classList.add("hidden");
+      const last = state.messages[state.messages.length - 1];
+      const parsed = last?.role === "assistant" ? parseAssistantReply(last.content) : null;
+      if (parsed?.isReport) {
+        showReport(parsed.reportText);
+      } else if (parsed) {
+        el.sessionBadge.textContent = `${profile.name} · Modo: ${s.mode} (Histórico)`;
+        el.reportView.classList.add("hidden");
+        el.quizView.classList.remove("hidden");
+        renderQuestionCard(parsed);
+      }
+      updateUIState();
     });
     item.append(info, loadBtn);
     el.historyList.appendChild(item);
